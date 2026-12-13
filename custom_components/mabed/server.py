@@ -123,6 +123,18 @@ class BedServer:
             self._send(20, b"vr\0" + str(pin).encode())
         await asyncio.wait_for(self._active.drain(), 2)
 
+    async def set_position(self, pin, value):
+        if (type(pin) is not int or pin not in POSITIONS
+                or type(value) not in (float, int) or not 0 <= value <= LIMITS[pin]
+                or int(value) != value):
+            raise ValueError("Invalid Ma Bed motor or position")
+        # V14 can move the legs on beds without a table. Require live feedback.
+        if not self.connected or pin not in self.values:
+            raise ConnectionError("No position received on this connection")
+        self._send(20, f"vw\0{pin}\0{int(value)}".encode("ascii"))
+        self._schedule_reads((pin,))
+        await asyncio.wait_for(self._active.drain(), 2)
+
     async def stop_motion(self):
         self._send(20, b"vw\x0041\x001")
         self._schedule_reads()

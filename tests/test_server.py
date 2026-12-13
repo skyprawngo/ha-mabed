@@ -117,3 +117,25 @@ class TestServer(unittest.IsolatedAsyncioTestCase):
             self.server._update(b"pw\x0014\0" + raw)
         self.server._update(b"vw\x0011\x0018.5")
         self.assertEqual(self.server.values, {14: 350.638})
+
+    async def test_position_commands(self):
+        reader, writer = await self.connect()
+        with self.assertRaises(ConnectionError):
+            await self.server.set_position(14, 100)
+        for pin, limit in ((11, 80), (13, 45), (14, 850)):
+            self.server._update(b"vw\0" + str(pin).encode() + b"\x001")
+            for invalid in (-1, limit + 1, 1.25, float("nan"), float("inf"), True):
+                with self.assertRaises(ValueError):
+                    await self.server.set_position(pin, invalid)
+            for target in (0, limit):
+                await self.server.set_position(pin, float(target))
+                kind, _, data = await asyncio.wait_for(read_frame(reader), 1)
+                self.assertEqual((kind, data), (20, b"\0".join([b"vw", str(pin).encode(), str(target).encode()])))
+                self.assertEqual(self.server.values[pin], 1)
+        with self.assertRaises(ValueError):
+            await self.server.set_position(41, 1)
+        other, new = await self.connect()
+        with self.assertRaises(ConnectionError):
+            await self.server.set_position(11, 10)
+        new.write(b"\6\0\1\0\0")
+        await self.ack(other)

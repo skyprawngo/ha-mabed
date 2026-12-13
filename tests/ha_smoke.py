@@ -27,7 +27,7 @@ async def main(path):
     await hass.async_block_till_done()
     entry = result["result"]
     print(entry.state, hass.states.async_entity_ids())
-    assert len(entry.runtime_data.listeners) == 9
+    assert len(entry.runtime_data.listeners) == 12
     table = "sensor.ma_bed_table_position"
     server = entry.runtime_data
     server._activate(Mock(is_closing=lambda: False))
@@ -36,6 +36,20 @@ async def main(path):
         server._update(b"pw\x0014\x00" + str(value).encode())
         assert hass.states.get(table).state == str(value)
         assert "unit_of_measurement" not in hass.states.get(table).attributes
+    from unittest.mock import AsyncMock
+    server._active.drain = AsyncMock()
+    for key, pin, maximum in (("upper", 11, 80), ("leg", 13, 45), ("table", 14, 850)):
+        entity = f"number.ma_bed_{key}_control"
+        server._update(b"vw\0" + str(pin).encode() + b"\x001")
+        control = hass.states.get(entity)
+        assert float(control.state) == 1
+        assert control.attributes["mode"] == "slider"
+        assert control.attributes["max"] == maximum
+        await hass.services.async_call("number", "set_value", {
+            "entity_id": entity, "value": 2
+        }, blocking=True)
+        assert server._active.write.call_args.args[0][5:] == b"vw\0" + str(pin).encode() + b"\x002"
+        assert float(hass.states.get(entity).state) == 1
     server._trace_pin("RX", 12, b"vw\x0015\x003.5")
     trace = hass.states.get("sensor.ma_bed_pin_trace")
     assert trace.state == "vw 15 3.5"
