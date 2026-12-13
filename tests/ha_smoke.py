@@ -32,7 +32,7 @@ async def main(path):
     server = entry.runtime_data
     server._activate(Mock(is_closing=lambda: False))
     assert hass.states.get(table).state == "unknown"
-    for value in (0, 310, 850):
+    for value in (425.957, 0, 350.638, 310, 850):
         server._update(b"pw\x0014\x00" + str(value).encode())
         assert hass.states.get(table).state == str(value)
         assert "unit_of_measurement" not in hass.states.get(table).attributes

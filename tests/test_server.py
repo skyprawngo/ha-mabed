@@ -105,3 +105,15 @@ class TestServer(unittest.IsolatedAsyncioTestCase):
             self.server._trace_pin("RX", i, b"vw\x0014\x0020")
         self.assertEqual(len(self.server.trace), 300)
         self.assertIn("RX #1 ", self.server.trace[0])
+
+    async def test_fractional_table_stop(self):
+        reader, writer = await self.connect()
+        for raw, expected in [(b"425.957", 425.957), (b"0", 0), (b"350.638", 350.638)]:
+            body = b"vw\x0014\0" + raw
+            writer.write(b"\x14\0\1\0" + bytes([len(body)]) + body)
+            await self.ack(reader)
+            self.assertEqual(self.server.values[14], expected)
+        for raw in (b"-0.01", b"850.001", b"NaN", b"inf", b"3.5.1", b""):
+            self.server._update(b"pw\x0014\0" + raw)
+        self.server._update(b"vw\x0011\x0018.5")
+        self.assertEqual(self.server.values, {14: 350.638})

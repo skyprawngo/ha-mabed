@@ -132,10 +132,17 @@ class BedServer:
         parts = body.split(b"\0")
         if len(parts) < 3 or parts[0] not in (b"vw", b"pw"):
             return
-        if not parts[1].isdigit() or not parts[2].isdigit():
+        if not parts[1].isdigit():
             return
-        pin, value = map(int, parts[1:3])
-        if value <= LIMITS.get(pin, -1) and self.values.get(pin) != value:
+        pin, raw = int(parts[1]), parts[2]
+        if raw.isdigit():
+            value = int(raw)
+        elif pin == 14 and NUMBER.fullmatch(raw):
+            # Ma Bed 2 reports fractional positions after stopping mid-travel.
+            value = float(raw)
+        else:
+            return
+        if 0 <= value <= LIMITS.get(pin, -1) and self.values.get(pin) != value:
             self.values[pin] = value
             if pin in POSITIONS and self.connected:
                 self._schedule_reads((pin,))
