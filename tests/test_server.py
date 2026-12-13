@@ -33,10 +33,10 @@ class TestServer(unittest.IsolatedAsyncioTestCase):
         writer.write(b"\0\0\1\0\xc8\6\0\1\0\0")
         await self.ack(reader)
         for body in (b"vw\x0011\x0030", b"pw\x0013\x0045", b"vw\x0011\x0081",
-                     b"vw\x0052\x000", b"vw\x0061\x001", b"vw\x0014\x001"):
+                     b"vw\x0052\x000", b"vw\x0061\x001", b"vw\x0014\x00850", b"pw\x0014\x00851"):
             writer.write(b"\x14\0\1\0" + bytes([len(body)]) + body)
             await self.ack(reader)
-        self.assertEqual(self.server.values, {11: 30, 13: 45, 52: 0, 61: 1})
+        self.assertEqual(self.server.values, {11: 30, 13: 45, 14: 850, 52: 0, 61: 1})
 
     async def test_stop_reconnect(self):
         with self.assertRaises(ConnectionError):

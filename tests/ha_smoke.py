@@ -1,7 +1,7 @@
 """Run with python -m tests.ha_smoke in an environment with Home Assistant."""
 import asyncio
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import tempfile
 
 from homeassistant import config_entries, loader, setup
@@ -27,7 +27,17 @@ async def main(path):
     await hass.async_block_till_done()
     entry = result["result"]
     print(entry.state, hass.states.async_entity_ids())
-    assert len(entry.runtime_data.listeners) == 6
+    assert len(entry.runtime_data.listeners) == 7
+    table = "sensor.ma_bed_table_position"
+    server = entry.runtime_data
+    server._activate(Mock(is_closing=lambda: False))
+    assert hass.states.get(table).state == "unknown"
+    for value in (0, 310, 850):
+        server._update(b"pw\x0014\x00" + str(value).encode())
+        assert hass.states.get(table).state == str(value)
+        assert "unit_of_measurement" not in hass.states.get(table).attributes
+    server._activate(None)
+    assert hass.states.get(table).state == "unavailable"
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_stop()
 

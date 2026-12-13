@@ -5,7 +5,7 @@ import struct
 import time
 
 HEADER = struct.Struct("!BHH")
-LIMITS = {11: 80, 13: 45, 52: 1, 61: 1}
+LIMITS = {11: 80, 13: 45, 14: 850, 52: 1, 61: 1}
 
 
 async def read_frame(reader):
