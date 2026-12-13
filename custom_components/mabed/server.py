@@ -5,6 +5,8 @@ import struct
 import time
 
 HEADER = struct.Struct("!BHH")
+POSITIONS = (11, 13, 14)
+READ_DELAYS = (1, 2, 4, 8, 15)
 LIMITS = {11: 80, 13: 45, 14: 850, 52: 1, 61: 1}
 
 
@@ -23,6 +25,7 @@ class BedServer:
         self._server = self._active = None
         self._clients = set()
         self._mid = 0
+        self._reads = {}
         self.listeners = set()
         self.values = {}
 
@@ -45,7 +48,12 @@ class BedServer:
     def _activate(self, writer):
         if self._active:
             self._active.close()
+        for timer in self._reads.values():
+            timer.cancel()
+        self._reads.clear()
         self._active = writer
+        if writer:
+            self._schedule_reads()
         self.values.clear()
         self._notify()
 
@@ -59,8 +67,33 @@ class BedServer:
         self._mid = self._mid % 65535 + 1
         self._active.write(HEADER.pack(kind, self._mid, len(body)) + body)
 
+    def _schedule_reads(self, pins=POSITIONS, attempt=0):
+        # One bounded sequence per pin. Identical replies never restart it.
+        loop = asyncio.get_running_loop()
+        for pin in pins:
+            if old := self._reads.pop(pin, None):
+                old.cancel()
+            self._reads[pin] = loop.call_later(
+                READ_DELAYS[attempt], self._poll, pin, attempt
+            )
+
+    def _poll(self, pin, attempt):
+        self._reads.pop(pin, None)
+        try:
+            self._send(20, b"vr\0" + str(pin).encode())
+        except OSError:
+            return
+        if attempt + 1 < len(READ_DELAYS):
+            self._schedule_reads((pin,), attempt + 1)
+
+    async def request_positions(self):
+        for pin in POSITIONS:
+            self._send(20, b"vr\0" + str(pin).encode())
+        await asyncio.wait_for(self._active.drain(), 2)
+
     async def stop_motion(self):
         self._send(20, b"vw\x0041\x001")
+        self._schedule_reads()
         await asyncio.wait_for(self._active.drain(), 2)
 
     def _update(self, body):
@@ -72,6 +105,8 @@ class BedServer:
         pin, value = map(int, parts[1:3])
         if value <= LIMITS.get(pin, -1) and self.values.get(pin) != value:
             self.values[pin] = value
+            if pin in POSITIONS and self.connected:
+                self._schedule_reads((pin,))
             self._notify()
 
     async def _handle(self, reader, writer):

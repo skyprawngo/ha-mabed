@@ -38,6 +38,37 @@ class TestServer(unittest.IsolatedAsyncioTestCase):
             await self.ack(reader)
         self.assertEqual(self.server.values, {11: 30, 13: 45, 14: 850, 52: 0, 61: 1})
 
+    async def test_position_reads(self):
+        from unittest.mock import patch
+
+        async def expect(pins):
+            for pin in pins:
+                kind, _, body = await asyncio.wait_for(read_frame(reader), 1)
+                self.assertEqual((kind, body), (20, b"vr\0" + str(pin).encode()))
+
+        with patch("custom_components.mabed.server.READ_DELAYS", (0.05, 0.05)):
+            reader, writer = await self.connect()
+            await expect([11, 13, 14] * 2)
+            self.assertFalse(self.server._reads)
+            await self.server.request_positions()
+            await expect([11, 13, 14])
+            for value in (850, 320, 320):
+                writer.write(b"\x14\0\1\0\x09vw\x0014\0" + str(value).encode())
+                await self.ack(reader)
+                if value == 850:
+                    await expect([14])
+            self.assertEqual(self.server.values[14], 320)
+            await expect([14, 14])
+            self.assertFalse(self.server._reads)
+            await self.server.stop_motion()
+            self.assertEqual((await read_frame(reader))[2], b"vw\x0041\x001")
+            await expect([11, 13, 14])
+            disconnected = asyncio.Event()
+            self.server.listeners.add(disconnected.set)
+            writer.close()
+            await asyncio.wait_for(disconnected.wait(), 1)
+            self.assertFalse(self.server._reads)
+
     async def test_stop_reconnect(self):
         with self.assertRaises(ConnectionError):
             await self.server.stop_motion()

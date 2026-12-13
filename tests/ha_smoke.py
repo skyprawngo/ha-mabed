@@ -27,7 +27,7 @@ async def main(path):
     await hass.async_block_till_done()
     entry = result["result"]
     print(entry.state, hass.states.async_entity_ids())
-    assert len(entry.runtime_data.listeners) == 7
+    assert len(entry.runtime_data.listeners) == 8
     table = "sensor.ma_bed_table_position"
     server = entry.runtime_data
     server._activate(Mock(is_closing=lambda: False))
