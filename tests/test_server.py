@@ -50,8 +50,7 @@ class TestServer(unittest.IsolatedAsyncioTestCase):
             reader, writer = await self.connect()
             await expect([11, 13, 14] * 2)
             self.assertFalse(self.server._reads)
-            await self.server.request_positions()
-            await expect([11, 13, 14])
+
             for value in (850, 320, 320):
                 writer.write(b"\x14\0\1\0\x09vw\x0014\0" + str(value).encode())
                 await self.ack(reader)
@@ -92,6 +91,8 @@ class TestServer(unittest.IsolatedAsyncioTestCase):
             writer.write(b"\x14\0\1\0" + bytes([len(body)]) + body)
             await self.ack(reader)
         await self.server.request_positions()
+        for _ in range(3):
+            await asyncio.wait_for(read_frame(reader), 1)
         events = list(self.server.trace)
         self.assertEqual(len(events), 8)
         self.assertTrue(all(e.endswith("RX #1 vw 15 -12.5") for e in events[:2]))
@@ -139,3 +140,44 @@ class TestServer(unittest.IsolatedAsyncioTestCase):
             await self.server.set_position(11, 10)
         new.write(b"\6\0\1\0\0")
         await self.ack(other)
+
+    async def test_v15_refresh(self):
+        reader, writer = await self.connect()
+        for pin in (11, 13, 14):
+            body = b"vw\x0015\0" + str(pin).encode()
+            writer.write(b"\x14\0\1\0" + bytes([len(body)]) + body)
+            await self.ack(reader)
+            kind, _, data = await asyncio.wait_for(read_frame(reader), 1)
+            self.assertEqual((kind, data), (20, b"vr\0" + str(pin).encode()))
+            self.assertIsNone(self.server.position(pin))
+            self.server._update(b"vw\0" + str(pin).encode() + b"\x001")
+            self.assertEqual(self.server.position(pin), 1)
+            self.assertNotIn(pin, self.server._reads)
+        self.server._update(b"vw\x0015\x0041")
+        self.assertFalse(self.server._reads)
+
+    async def test_manual_retry_only_missing(self):
+        from unittest.mock import patch
+        from custom_components.mabed import server
+
+        reader, writer = await self.connect()
+        self.server._update(b"vw\x0014\x00350.638")
+        with patch.multiple(server, REFRESH_DELAYS=(0.02, 0.12, 0.12),
+                            PIN_GAP=0.03, REPLY_TIMEOUT=0.04):
+            await self.server.request_positions()
+            for pin in (11, 13, 14, 13, 13):
+                kind, _, body = await asyncio.wait_for(read_frame(reader), 1)
+                self.assertEqual((kind, body), (20, b"vr\0" + str(pin).encode()))
+                if pin == 11:
+                    self.server._update(b"vw\x0011\x0020")
+                if pin == 14:
+                    self.server._update(b"vw\x0014\x00350.638")
+            done = asyncio.Event()
+            self.server.listeners.add(done.set)
+            await asyncio.wait_for(done.wait(), 1)
+            self.assertFalse(self.server._reads)
+            self.assertEqual(self.server.quality[13], "no_response")
+            self.assertIsNone(self.server.position(13))
+            self.assertEqual(self.server.position(14), 350.638)
+            self.server._update(b"vw\x0013\x000")
+            self.assertEqual(self.server.position(13), 0)

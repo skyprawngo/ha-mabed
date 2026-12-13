@@ -32,7 +32,15 @@ class Position(BedEntity, NumberEntity):
 
     @property
     def native_value(self):
-        return self.bed.values.get(self.pin)
+        return self.bed.targets.get(self.pin, self.bed.values.get(self.pin))
+
+    @property
+    def assumed_state(self):
+        return self.bed.quality.get(self.pin) != "received"
+
+    @property
+    def extra_state_attributes(self):
+        return self.bed.position_details(self.pin)
 
     async def async_set_native_value(self, value):
         try:

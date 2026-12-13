@@ -49,7 +49,14 @@ async def main(path):
             "entity_id": entity, "value": 2
         }, blocking=True)
         assert server._active.write.call_args.args[0][5:] == b"vw\0" + str(pin).encode() + b"\x002"
+        assert float(hass.states.get(entity).state) == 2
+        assert hass.states.get(entity).attributes["requested_target"] == 2
+        assert server.position(pin) is None
+        server._update(b"vw\x0015\0" + str(pin).encode())
+        assert hass.states.get(entity).attributes["feedback"] == "refreshing"
+        server._update(b"vw\0" + str(pin).encode() + b"\x001")
         assert float(hass.states.get(entity).state) == 1
+        assert server.position(pin) == 1
     server._trace_pin("RX", 12, b"vw\x0015\x003.5")
     trace = hass.states.get("sensor.ma_bed_pin_trace")
     assert trace.state == "vw 15 3.5"

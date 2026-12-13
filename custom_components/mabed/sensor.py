@@ -17,7 +17,11 @@ async def async_setup_entry(hass, entry, async_add_entities):
 class PinSensor(BedEntity, SensorEntity):
     @property
     def native_value(self):
-        return self.bed.values.get(self.key)
+        return self.bed.position(self.key)
+
+    @property
+    def extra_state_attributes(self):
+        return self.bed.position_details(self.key)
 
 
 class Angle(PinSensor):

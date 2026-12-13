@@ -11,6 +11,9 @@ NUMBER = re.compile(rb"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
 PIN_OPS = {b"vw", b"pw", b"aw", b"dw", b"vr", b"pr", b"ar", b"dr"}
 HEADER = struct.Struct("!BHH")
 POSITIONS = (11, 13, 14)
+REFRESH_DELAYS = (0.2, 1.0, 2.5)
+PIN_GAP = 0.25
+REPLY_TIMEOUT = 2
 READ_DELAYS = (1, 2, 4, 8, 15)
 LIMITS = {11: 80, 13: 45, 14: 850, 52: 1, 61: 1}
 
@@ -33,6 +36,8 @@ class BedServer:
         self._reads = {}
         self.listeners = set()
         self.values = {}
+        self.targets = {}
+        self.quality = {}
         self.trace = deque(maxlen=300)
         self.trace_listeners = set()
         self.last_rx = None
@@ -64,6 +69,8 @@ class BedServer:
             self._schedule_reads()
         self.last_rx = None
         self.values.clear()
+        self.targets.clear()
+        self.quality.clear()
         self._notify()
 
     def _notify(self):
@@ -117,11 +124,56 @@ class BedServer:
             return
         if attempt + 1 < len(READ_DELAYS):
             self._schedule_reads((pin,), attempt + 1)
+        elif self.quality.get(pin) == "moving":
+            self.quality[pin] = "no_response"
+            self._notify()
+
+    def _refresh(self, pin, offset=0):
+        # Replace outstanding polls. A reply, including the same value, ends retries.
+        if old := self._reads.pop(pin, None):
+            old.cancel()
+        self.quality[pin] = "refreshing"
+        self._reads[pin] = asyncio.get_running_loop().call_later(
+            REFRESH_DELAYS[0] + offset, self._refresh_attempt, pin, 0
+        )
+
+    def _refresh_attempt(self, pin, attempt):
+        self._reads.pop(pin, None)
+        if not self.connected:
+            return
+        if attempt < len(REFRESH_DELAYS):
+            try:
+                self._send(20, b"vr\0" + str(pin).encode())
+            except OSError:
+                pass
+            else:
+                delay = (REFRESH_DELAYS[attempt + 1]
+                         if attempt + 1 < len(REFRESH_DELAYS) else REPLY_TIMEOUT)
+                self._reads[pin] = asyncio.get_running_loop().call_later(
+                    delay, self._refresh_attempt, pin, attempt + 1
+                )
+                return
+        self.quality[pin] = "no_response"
+        self._notify()
 
     async def request_positions(self):
-        for pin in POSITIONS:
-            self._send(20, b"vr\0" + str(pin).encode())
-        await asyncio.wait_for(self._active.drain(), 2)
+        if not self.connected:
+            raise ConnectionError("Bed offline")
+        for index, pin in enumerate(POSITIONS):
+            self._refresh(pin, index * PIN_GAP)
+        self._notify()
+
+    def position(self, pin):
+        if self.quality.get(pin) in ("no_response", "moving", "refreshing"):
+            return None
+        return self.values.get(pin)
+
+    def position_details(self, pin):
+        return {
+            "feedback": self.quality.get(pin, "unknown"),
+            "last_received": self.values.get(pin),
+            "requested_target": self.targets.get(pin),
+        }
 
     async def set_position(self, pin, value):
         if (type(pin) is not int or pin not in POSITIONS
@@ -132,12 +184,16 @@ class BedServer:
         if not self.connected or pin not in self.values:
             raise ConnectionError("No position received on this connection")
         self._send(20, f"vw\0{pin}\0{int(value)}".encode("ascii"))
+        self.targets[pin] = int(value)
+        self.quality[pin] = "moving"
         self._schedule_reads((pin,))
+        self._notify()
         await asyncio.wait_for(self._active.drain(), 2)
 
     async def stop_motion(self):
         self._send(20, b"vw\x0041\x001")
-        self._schedule_reads()
+        self.targets.clear()
+        await self.request_positions()
         await asyncio.wait_for(self._active.drain(), 2)
 
     def _update(self, body):
@@ -154,10 +210,24 @@ class BedServer:
             value = float(raw)
         else:
             return
-        if 0 <= value <= LIMITS.get(pin, -1) and self.values.get(pin) != value:
+        if pin == 15 and value in POSITIONS and self.connected:
+            self._refresh(value)
+            self._notify()
+            return
+        if not 0 <= value <= LIMITS.get(pin, -1):
+            return
+        changed = self.values.get(pin) != value
+        pending = self.quality.get(pin) in ("moving", "refreshing", "no_response")
+        if changed or pending:
             self.values[pin] = value
-            if pin in POSITIONS and self.connected:
-                self._schedule_reads((pin,))
+            if pin in POSITIONS:
+                self.targets.pop(pin, None)
+                self.quality[pin] = "received"
+                if pending:
+                    if timer := self._reads.pop(pin, None):
+                        timer.cancel()
+                elif self.connected:
+                    self._schedule_reads((pin,))
             self._notify()
 
     async def _handle(self, reader, writer):
