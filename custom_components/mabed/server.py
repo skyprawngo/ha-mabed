@@ -1,9 +1,14 @@
 """Local Blynk Legacy endpoint for one Ma Bed 2M+."""
 import asyncio
+from collections import deque
+from datetime import datetime, timezone
 import hmac
+import re
 import struct
 import time
 
+NUMBER = re.compile(rb"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)")
+PIN_OPS = {b"vw", b"pw", b"aw", b"dw", b"vr", b"pr", b"ar", b"dr"}
 HEADER = struct.Struct("!BHH")
 POSITIONS = (11, 13, 14)
 READ_DELAYS = (1, 2, 4, 8, 15)
@@ -28,6 +33,9 @@ class BedServer:
         self._reads = {}
         self.listeners = set()
         self.values = {}
+        self.trace = deque(maxlen=300)
+        self.trace_listeners = set()
+        self.last_rx = None
 
     @property
     def connected(self):
@@ -54,6 +62,7 @@ class BedServer:
         self._active = writer
         if writer:
             self._schedule_reads()
+        self.last_rx = None
         self.values.clear()
         self._notify()
 
@@ -66,6 +75,29 @@ class BedServer:
             raise ConnectionError("Bed offline")
         self._mid = self._mid % 65535 + 1
         self._active.write(HEADER.pack(kind, self._mid, len(body)) + body)
+
+        if kind == 20:
+            self._trace_pin("TX", self._mid, body)
+
+    def _trace_pin(self, direction, mid, body):
+        # Never store arbitrary text, authentication frames or raw payloads.
+        fields = body.split(b"\0")
+        op = fields[0]
+        if op not in PIN_OPS or len(fields) < 2:
+            return
+        args = []
+        for field in fields[1:]:
+            if len(field) <= 16 and NUMBER.fullmatch(field):
+                args.append(field.decode("ascii"))
+            else:
+                args.append("[redacted]")
+        stamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        summary = f"{op.decode()} {' '.join(args)}"
+        self.trace.append(f"{stamp} {direction} #{mid} {summary}")
+        if direction == "RX":
+            self.last_rx = summary[:240]
+        for callback in tuple(self.trace_listeners):
+            callback()
 
     def _schedule_reads(self, pins=POSITIONS, attempt=0):
         # One bounded sequence per pin. Identical replies never restart it.
@@ -129,8 +161,10 @@ class BedServer:
                 writer.write(HEADER.pack(0, mid, 200))
                 if kind == 17 and body.split(b"\0")[0] == b"rtc":
                     self._send(17, b"rtc\0" + str(int(time.time())).encode())
-                elif kind == 20:
-                    self._update(body)
+                elif kind in (16, 20):
+                    self._trace_pin("RX", mid, body)
+                    if kind == 20:
+                        self._update(body)
                 await asyncio.wait_for(writer.drain(), 5)
         except (OSError, asyncio.IncompleteReadError, ValueError):
             pass

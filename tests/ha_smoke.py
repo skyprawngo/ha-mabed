@@ -27,7 +27,7 @@ async def main(path):
     await hass.async_block_till_done()
     entry = result["result"]
     print(entry.state, hass.states.async_entity_ids())
-    assert len(entry.runtime_data.listeners) == 8
+    assert len(entry.runtime_data.listeners) == 9
     table = "sensor.ma_bed_table_position"
     server = entry.runtime_data
     server._activate(Mock(is_closing=lambda: False))
@@ -36,9 +36,18 @@ async def main(path):
         server._update(b"pw\x0014\x00" + str(value).encode())
         assert hass.states.get(table).state == str(value)
         assert "unit_of_measurement" not in hass.states.get(table).attributes
+    server._trace_pin("RX", 12, b"vw\x0015\x003.5")
+    trace = hass.states.get("sensor.ma_bed_pin_trace")
+    assert trace.state == "vw 15 3.5"
+    assert trace.attributes["recent_events"][0].endswith("RX #12 vw 15 3.5")
+    from custom_components.mabed.diagnostics import async_get_config_entry_diagnostics
+    report = await async_get_config_entry_diagnostics(hass, entry)
+    assert report["events"] == list(server.trace)
+    assert entry.data["token"] not in str(report)
     server._activate(None)
     assert hass.states.get(table).state == "unavailable"
     assert await hass.config_entries.async_unload(entry.entry_id)
+    assert not server.trace_listeners
     await hass.async_stop()
 
 

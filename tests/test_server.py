@@ -82,3 +82,26 @@ class TestServer(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.server.values, {})
         new.write(b"\6\0\1\0\0")
         await self.ack(other)
+
+    async def test_trace(self):
+        reader, writer = await self.connect()
+        self.assertFalse(self.server.trace)
+        for body in (b"vw\x0015\x00-12.5", b"vw\x0015\x00-12.5",
+                     b"pw\x0014\x00900", b"vr\x001\x002\x003",
+                     b"vw\x0099\x00secret\x00" + TOKEN.encode()):
+            writer.write(b"\x14\0\1\0" + bytes([len(body)]) + body)
+            await self.ack(reader)
+        await self.server.request_positions()
+        events = list(self.server.trace)
+        self.assertEqual(len(events), 8)
+        self.assertTrue(all(e.endswith("RX #1 vw 15 -12.5") for e in events[:2]))
+        self.assertTrue(events[2].endswith("pw 14 900"))
+        self.assertTrue(events[3].endswith("vr 1 2 3"))
+        self.assertTrue(events[4].endswith("vw 99 [redacted] [redacted]"))
+        self.assertTrue(events[-1].endswith("TX #3 vr 14"))
+        self.assertNotIn(TOKEN, str(events))
+        self.assertEqual(self.server.values, {})
+        for i in range(301):
+            self.server._trace_pin("RX", i, b"vw\x0014\x0020")
+        self.assertEqual(len(self.server.trace), 300)
+        self.assertIn("RX #1 ", self.server.trace[0])
