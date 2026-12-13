@@ -6,6 +6,7 @@
   "documentation": "https://github.com/skyprawngo/ha-mabed",
   "integration_type": "device",
   "iot_class": "local_push",
+  "issue_tracker": "https://github.com/skyprawngo/ha-mabed/issues",
   "single_config_entry": true,
   "version": "0.1.0"
 }

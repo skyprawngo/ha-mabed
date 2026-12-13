@@ -4,6 +4,11 @@
 [원본 프로젝트의 Ma Bed 2M+ 통신 규격](https://github.com/hshj1426-droid/mabed/blob/aecb451/docs/PROTOCOL.md)과 Java BedServer를 참고했습니다. 원본 저작권 고지는 LICENSE에 있습니다.
 Ma Bed 2에서 같은 프로토콜과 핀을 사용하는지는 확인되지 않았습니다.
 
+## HACS 설치
+
+HACS → 우측 상단 메뉴 → 사용자 지정 저장소에서 https://github.com/skyprawngo/ha-mabed 를 통합 구성 요소(Integration)로 추가합니다. Ma Bed를 다운로드한 뒤 아래 2단계부터 진행합니다.
+
+
 ## HA OS 가상 머신에 설치
 
 1. 압축을 풀고 HA 설정 폴더에 복사해 `/config/custom_components/mabed/manifest.json`이 있는지 확인합니다. 기존 custom_components 폴더는 유지합니다.
