@@ -1,0 +1,7 @@
+{
+  "config": {
+    "step": {"user": {"title": "Ma Bed 연결", "description": "침대에 설정할 영문·숫자 32자리 토큰과 HA 수신 포트를 입력하세요.", "data": {"token": "Blynk 토큰", "port": "TCP 포트"}}},
+    "error": {"invalid_token": "영문·숫자 32자리를 입력하세요."},
+    "abort": {"single_instance_allowed": "침대가 이미 등록되어 있습니다."}
+  }
+}

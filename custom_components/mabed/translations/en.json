@@ -1,0 +1,7 @@
+{
+  "config": {
+    "step": {"user": {"title": "Ma Bed", "description": "Use the same token and TCP port on the bed.", "data": {"token": "Blynk token", "port": "TCP port"}}},
+    "error": {"invalid_token": "Enter 32 letters or digits."},
+    "abort": {"single_instance_allowed": "A bed is already configured."}
+  }
+}
