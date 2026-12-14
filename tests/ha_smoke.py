@@ -27,7 +27,7 @@ async def main(path):
     await hass.async_block_till_done()
     entry = result["result"]
     print(entry.state, hass.states.async_entity_ids())
-    assert len(entry.runtime_data.listeners) == 12
+    assert len(entry.runtime_data.listeners) == 15
     table = "sensor.ma_bed_table_position"
     server = entry.runtime_data
     server._activate(Mock(is_closing=lambda: False))
@@ -57,6 +57,19 @@ async def main(path):
         server._update(b"vw\0" + str(pin).encode() + b"\x001")
         assert float(hass.states.get(entity).state) == 1
         assert server.position(pin) == 1
+        cover = f"cover.ma_bed_{key}"
+        for action, target in (("open_cover", maximum), ("close_cover", 0),
+                               ("set_cover_position", (maximum + 1) // 2)):
+            data = {"entity_id": cover}
+            if action == "set_cover_position":
+                data["position"] = 50
+            await hass.services.async_call("cover", action, data, blocking=True)
+            payload = b"vw\0" + str(pin).encode() + b"\0" + str(target).encode()
+            assert server._active.write.call_args.args[0][5:] == payload
+            server._update(payload)
+            assert hass.states.get(cover).attributes["current_position"] == round(target * 100 / maximum)
+        await hass.services.async_call("cover", "stop_cover", {"entity_id": cover}, blocking=True)
+        assert not server.targets
     server._trace_pin("RX", 12, b"vw\x0015\x003.5")
     trace = hass.states.get("sensor.ma_bed_pin_trace")
     assert trace.state == "vw 15 3.5"
@@ -67,6 +80,7 @@ async def main(path):
     assert entry.data["token"] not in str(report)
     server._activate(None)
     assert hass.states.get(table).state == "unavailable"
+    assert hass.states.get(cover).state == "unavailable"
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert not server.trace_listeners
     await hass.async_stop()

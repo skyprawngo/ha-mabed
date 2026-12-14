@@ -2,7 +2,7 @@
 from .server import BedServer
 
 DOMAIN = "mabed"
-PLATFORMS = ["binary_sensor", "sensor", "button", "number"]
+PLATFORMS = ["binary_sensor", "sensor", "button", "number", "cover"]
 
 
 async def async_setup_entry(hass, entry):

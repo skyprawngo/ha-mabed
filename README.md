@@ -47,3 +47,11 @@ Stop 버튼은 V41에 1을 전송합니다. 모델별 핀 호환성을 확인하
 - UTC 시각, RX(수신) 또는 TX(송신), 메시지 번호, 명령, 핀 번호와 값 순서입니다. 한국 시간은 UTC에 9시간을 더합니다.
 - 예를 들어 TX #7 vr 14는 책상 조회, RX #21 vw 14 350은 V14 값 350 수신입니다. 메시지 번호가 조회와 응답을 연결해 주지는 않습니다.
 - 인증 후 HARDWARE 및 HW_SYNC의 vw/pw/aw/dw/vr/pr/ar/dr를 기록합니다. 미등록 핀, 중복값, 범위 밖 값도 포함합니다. 숫자가 아닌 필드와 16자를 초과하는 값은 가립니다. 물리 리모컨 정지 자체는 기판이 전송하는 경우에만 보입니다.
+
+## Apple Home / HomeKit Bridge
+
+Include the Upper, Leg and Table covers and the Stop button in HomeKit Bridge.
+0–100% maps to 0–80° upper, 0–45° leg and 0–850 table (feet to waist).
+Position reports use the last received feedback. Stop on any axis stops all motors.
+Apple Home treats the axes as window coverings. Group commands and automations
+for blinds can move the bed. Check existing scenes before enabling the covers.
